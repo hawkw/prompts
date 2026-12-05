@@ -331,22 +331,40 @@ variant would need a decision.
   sled-specific helper. Don't add
   generality that needs new machinery. Near-duplicate sibling functions are
   acceptable when merging them would need a mode parameter.
+- Remove machinery that does nothing: a collection built and then
+  immediately drained into another, or a second pass over data where one
+  would do.
 
-### Defensive code, panics, and dead code
+### Errors you handle and errors you don't
 
 - One defensive check where external data enters, or a `debug_assert!` whose
   message states the invariant, is fine: "'statistically impossible' is not
   the same as 'deterministically impossible'". Re-checking a lower layer's
   contract at every call site is not; it ends up "obscuring the actual state
   machine logic".
-- Panic, early, for programmer errors and for configuration that can never
-  work, so that tests fail loudly. Don't panic on "impossible" states that
-  come from stored data; return an error, skip the record, or log and carry
-  on.
-- Delete code nothing uses: collections built and then drained, leftovers
-  from abandoned plans, a second pass where one would do. Code kept on
-  purpose, such as the rest of an API being mirrored, is fine with
-  `#[allow(dead_code)]` and a reason.
+- Know which kind of error you're dealing with. An *operational error* is
+  something a correct program will run into: a peer is down, a disk is full,
+  a request has bad input, a database row doesn't parse. Handle it, or return
+  it with context. A *programmer error* is a bug: an invariant of the
+  program's own in-memory state doesn't hold, or a function was called in a
+  state its contract forbids. Don't try to recover from it. Assert or panic
+  with a message that states the invariant (`panic!("wrong state in
+  do_quiesce(): {q:?}")`), so that tests fail loudly.
+- Anything that comes from outside the process (the database, another
+  service, a file someone can edit) produces operational errors, even when
+  the case "can't happen". A panic on bad stored data becomes a crash loop,
+  because the process hits the same record again every time it restarts.
+  The exception is configuration that can never work: fail on it at
+  startup, where the failure is obvious.
+- Where the classification isn't obvious, write it down: a
+  `// unwrap(): <why this can't fail>` comment, or separate error types for
+  the two kinds (`InventoryError` for operational failures, `CollectorBug`
+  for misuse of the API).
+- When code recovers from bad external data by skipping a record or logging
+  and carrying on, the result must still be true, even if it's incomplete. If
+  carrying on would produce wrong output (a serial number that goes
+  backwards), return an error instead. A log line is easy to miss, while a
+  failed request is seen by the caller.
 
 ### Types
 
@@ -390,9 +408,14 @@ variant would need a decision.
   what to fix. When two sources disagree, name both and both values.
 - Put enough identifying detail in errors and logs to act on, even for
   "impossible" cases: the IDs involved, both colliding items.
-- Print the cause chain once. A variant that only wraps another error is
-  `#[error(transparent)]`; don't also interpolate `{0}` when callers print
-  chains.
+- Print the cause chain once: don't interpolate `{0}` into a message when
+  callers print cause chains. Whether a wrapping variant needs a message of its
+  own depends on whether the same source error can be returned from more than 
+  one place. If it can (two variants both wrapping `hyper::Error`, one for
+  sending the request and one for reading the body), give each a short
+  message saying which operation failed, so a log line indicates where the
+  failure happekedt. If the error can only come from one place, 
+  `#[error(transparent)]` is enough.
 - Use an error type whose variants mean something to the caller, rather than
   giving domain meanings to generic API error variants. If nothing ever
   matches on the error, `anyhow` is fine.
@@ -422,6 +445,9 @@ variant would need a decision.
   operator act. The passive is fine here, because the internal actor isn't
   something the operator can do anything about. Check the product docs for
   the user-facing term ("cubby" or "sled slot").
+- What belongs in a message depends on its intended reader. Text a customer will
+  see should leave out internal components. Output from a debugging tool that
+  support engineers use (omdb) can and should name implementation details.
 - Carry renames through every string.
 - In omicron: `InlineErrorChain` for errors, slog's `%` and `?` sigils
   rather than `.to_string()`, and lowercase messages.
@@ -471,9 +497,10 @@ literal, complete English that tells the reader what they need.
   step" and "advertised by DDM".
 - Each comment makes sense on its own. Name what you're referring to ("at
   expunge request creation", not "at creation").
-- Don't overclaim. Don't present a heuristic as a guarantee, don't imply a
-  future fix ("nothing checks expiry today") without an issue link, and
-  never make up a rationale.
+- Calibrate claims in both directions. Don't present a heuristic as a
+  guarantee, don't imply a future fix that nobody has committed to ("nothing
+  checks expiry today"), and never make up a rationale. But don't soften a
+  claim you can back up, either.
 - Describe exactly what an operation does, especially to hardware. "On
   success, the cubby's power is already cut" was wrong: the command tells
   the SP in that slot to power its system off, and a different sled put in
@@ -528,6 +555,20 @@ by hand.
   `as_` vs. `to_` per the Rust API guidelines.
 - Sibling names share a verb, and siblings that differ have names that show
   how (`read_reg` and `read_reg_bytes`).
+- Check what a name implies about who controls a state and whether it can
+  be undone. `inactive` sounds like something anyone could flip back, where
+  `quiesced` says it's permanent. `paused` sounds like something an operator
+  chose on purpose. `skipped` sounds harmless, while `blocked` or `stuck` 
+  indicate there's a problem outside the code's control.
+- Don't let a name promise more than the code delivers. `default()` sounds
+  safe to use without thinking; if the value isn't safe, call it something
+  like `empty_for_tests()`. `new()` sounds cheap, so an async, fallible
+  constructor that does real work reads better as `prepare()` or similar,
+  and a handle that isn't connected to anything is a `stub()`. A dangerous
+  tool's name should sound dangerous.
+- Avoid under-defined words like "healthy", "stale", and "primary" unless
+  the code says exactly what they mean.
+- Name a map by what each entry or each value is, not by what its key is.
 - If a name is hard to pick or reads oddly (`AtRecordedCubby`), give it a
   doc comment that says what it means, and consider whether the type is
   doing one clear thing.
