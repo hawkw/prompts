@@ -1,0 +1,460 @@
+---
+name: write-it-normal
+description: Write Rust code, comments, doc comments, log messages, and error text that read like a careful human engineer wrote them, instead of compressed, clever, over-abstracted, or oddly phrased agent output. Distilled from Eliza Weisman's code and her review feedback on Oxide PRs. Use whenever writing, revising, or self-reviewing code for Eliza, and before handing any change back for review.
+---
+
+# Write it normal
+
+> "okay, i understand what this is doing but i feel like the fact that it's all
+> written as a one-liner makes it feel kind of incomprehensible. what if we
+> wrote it normal, like:"
+> — @hawkw, libnvme#12
+
+This skill comes from about 900 of Eliza Weisman's (`@hawkw`) review
+comments on Oxide pull requests, many of which were written with Claude's
+help, and from her own code in omicron, hubris, mycelium, and thingbuf. Her
+most frequent objection is not that code is wrong. It is that correct code is
+*strange*: "claude gibberish", "claudespeak", "uncomfortably clever", "a lot
+of ceremony for minimal benefit", "the kind of weird thing that i cannot
+really imagine anyone other than claude writing".
+
+For rustdoc structure, see the Rust documentation skill.
+
+## How to use this skill
+
+**The goal is fewer weird patterns overall, not compliance with rules.** Every
+section below is a default with known exceptions. A default followed into a
+shape no careful human would write is a failure, even if each line obeys a
+rule. When this skill was first tested, an agent following a stricter version
+inlined every helper into one 200-line function nested four levels deep,
+repeated the same four-line error arm four times, started nearly every
+paragraph of its comments with "Therefore,", and documented every no-op branch
+of its private methods. It also took more than twice as long as an agent with
+no guidance at all. Don't trade the old tics for new ones.
+
+So:
+
+- Match the surrounding file first. Local convention beats anything here.
+- If two defaults pull in different directions, pick the version a reader
+  understands on the first pass. If the choice would surprise a reviewer, say
+  why in one line at the site. Then move on; don't spend long deciding.
+- Treat the "Smells" list at the end as questions to ask, not as a checklist
+  to satisfy.
+
+## Where the weirdness comes from
+
+Most complaints trace back to five habits. If you know them, you'll catch
+cases this file doesn't mention.
+
+1. **Compression.** Packing several steps into one expression, several values
+   into one tuple, or several clauses into one sentence.
+2. **Invention.** Writing a closure, helper, trait, wrapper type, verb, or
+   term when the codebase or the language already has one.
+3. **Ceremony.** Adding structure that serves an abstraction rather than the
+   reader: mode parameters, displayer structs for trivial formats, `Default`
+   impls with one caller, generic signatures nobody needs.
+4. **Context-dependence.** Writing each comment or block as if the reader had
+   just read the previous one ("same reconciliation", "the kept fact").
+5. **Copying.** Reproducing an idiom from older nearby code, or restating the
+   prompt back into comments, without asking whether it belongs.
+
+---
+
+## Code shape
+
+This is the part that matters most.
+
+### Write for a reader going top to bottom
+
+A reader should be able to start at the top of a function and follow it
+without jumping around, and should be able to tell what the function does from
+its top level. Those two goals pull against each other, and the right balance
+depends on the code:
+
+- **Inline** a helper when the reader has to jump to it to see what actually
+  happens ("now, when i read the code, I have to go jump over the function to
+  find where the actual behavior lives"), when its signature exists only to
+  carry `continue` or `return` back to its one caller, when it can be called
+  in a state where it has to panic, or when it is a thin wrapper around one
+  call.
+- **Extract** a function or method when it lets a top-level function read as
+  an overview of its steps ("it feels nice to have the top level function just
+  call all the different loader functions … so that we can see a high-level
+  overview by reading it"), when it names a predicate used in a `match` guard,
+  when it is the body of a long loop with its own early exits, when it has
+  several callers, or when tests need to exercise it directly (a `*_query`
+  builder shared by a datastore method and its EXPLAIN test).
+- A group of operations on one type usually belongs in `impl` blocks on that
+  type, so the loop that drives them reads as a sequence of method calls.
+- Scoping `?` is a weak reason on its own to extract a single-use function.
+  An `async { ... }.await` block or a block expression often does the same
+  job inline. If you extract for this reason, say so where the helper is
+  called.
+
+Both extremes are wrong. A loop body that is twenty tiny functions is "a maze
+of tiny little free functions"; a 200-line function that repeats itself to
+avoid having any helpers is just as hard to read.
+
+### Don't make the reader decode an expression
+
+- Split expressions that have to be read inside out, like
+  `Some(u32::from_le_bytes(b.get(off..off + 4)?.try_into().ok()?))`, into
+  named `let`s, one step each.
+- Method chains that read left to right, one step per link, are fine,
+  including ones with a `?` in the middle. Put a comment on the link that
+  needs one, right above it inside the chain.
+- The opposite failure also counts. Hand-expanding something a well-known
+  combinator or pattern already says is abnormal: write
+  `let x = x.ok_or(Error::Missing)?;` rather than a five-line `let ... else`,
+  `.context("...")` rather than `.map_err(|e| e.context("..."))`,
+  `Ok((.., current_instance))` rather than binding three `_`-prefixed values
+  ("the much normaler"), and an array literal rather than four `push`es.
+- Prefer `if cond { Some(x) } else { None }` to `bool::then` when the
+  condition is compound or spans lines.
+- Name magic numbers (`size_of::<u32>()`, not `4`).
+
+### Tuples and positions
+
+- Don't build a tuple out of independent expressions just to destructure it
+  on the same line: `let (policy, state) = (sled.policy(), sled.state());`
+  should be two `let`s. A test-setup idiom the surrounding file already uses
+  is fine.
+- Don't store tuples in map values or struct fields, and don't pass
+  same-typed values positionally where swapping them would compile. Use a
+  struct with named fields, or a newtype. "The names fields are much harder
+  to get wrong or misinterpret."
+- A branch that produces two related values at once, a private function
+  whose tuple result is destructured immediately, and a future that returns
+  `(key, result)` to be joined later are all fine.
+- Don't encode meaning in array positions or slice bounds (`props[..4]` to
+  mean "the required ones"). Name the subsets.
+- A `bool` argument whose meaning isn't obvious at the call site
+  (`resources(true)`) should be an enum (`InvisibleResources::Included`).
+
+### Control flow
+
+- Avoid a staircase of nested fallible steps, where each step's `match` sits
+  inside the success arm of the previous one. Bind or return with one
+  `match` or `let ... else`, then do the next step.
+- Nested `match`es are fine when the inner one selects a value, or when the
+  pair forms a decision table or a state machine whose arms each finish their
+  own work.
+- Use `let ... else` to reduce rightward drift, so that "the logic flows
+  top-to-bottom instead of kind of middle-out".
+- In nested loops, label the loop that a `break` or `continue` targets if a
+  reader could mistake it.
+- If every arm of a `match` computes the same thing, compute it once above
+  the `match`.
+
+### Closures
+
+Don't use a local closure as a stand-in for a constructor or method of a type
+("weird little closures"); write `Type::new` or a method. Closures are fine as
+callbacks, when they capture several locals and are called more than once,
+and as builders for test fixtures.
+
+### Shapes Eliza reaches for
+
+These recur throughout her code. Use them where they fit.
+
+- **An enum for the outcome** instead of `bool`, `Option<(A, B)>`, or a
+  tuple: `MarkSagaUnwoundOutcome::{StateChanged, StateChangeNotNeeded,
+  VmmDeleted}`. Callers match on it with a comment per arm.
+- **An enum for the decision.** A method inspects state and returns what the
+  caller should do (`StartPollAction::{Poll, Canceled, CantPoll}`); the
+  caller's `match` carries it out.
+- **`loop` around a `match` that either `break`s with a value or updates
+  state and goes around again.**
+- **One guarded `match` that encodes a policy**, arms ordered by precedence,
+  a comment on each arm saying what the case means and why it gets that
+  result.
+- **Block expressions that scope temporaries**: `let waker = { ... };`. The
+  temporaries go out of scope as soon as the value exists.
+- **Items in the narrowest scope that works**: a nested `fn` used by one
+  function, a `const MSG` used in both a log line and an error, a `use` or
+  an error enum inside the function that needs it.
+- **Derived state instead of parallel state**: `is_terminating()` reading
+  the state that already exists rather than a separate `should_terminate`
+  flag, one table that drives both `Display` and `FromStr`.
+- **Keyed collections** (`IdOrdMap`, `IdHashMap`, `BTreeSet`) when items are
+  unique by a key, so "the invariant that the key is always the disk ID can
+  be inherent in the data structure rather than implicit".
+- **Exhaustive destructuring** (`let Self { a, b, c: _ } = self;`) in
+  conversions, displayers, and change detection, so that adding a field
+  breaks the build instead of being silently ignored.
+
+### Keep things in sync by construction
+
+Derive one definition from another instead of keeping two in step by hand
+and testing that they match. Use `strum` derives for variant lists and
+discriminant enums, share one constant between a SQL query and the code that
+checks for it, and build a test against the real query rather than a copy.
+When code is exhaustive or roundabout on purpose so the compiler will catch
+future changes, say so in a comment, "so that nobody comes along later and
+thinks 'hey, this looks unnecessarily convoluted, I should refactor it...'".
+
+Where a wildcard is more honest, use it. If every possible future variant
+would land in the same arm, listing the current ones only creates churn and
+hides what the arm is really about. Keep the `match` exhaustive when a new
+variant would need a decision.
+
+### Reuse, and avoid ceremony
+
+- Search before writing a helper, type alias, newtype, test utility, or
+  formatting function. This is her most frequent request: use the existing
+  `ByteCount`, `test_setup_log`, `GatewaysByRack`, or `InlineErrorChain`.
+  If an existing API doesn't fit, change it, or explain the difference where
+  you work around it, "rather than just doing an end-run around it".
+- Check the current signature of each function you call instead of copying
+  older call sites.
+- Don't add machinery the code doesn't need yet. She pushed back on
+  `impl RangeBounds` generality ("a lot of ceremony for minimal benefit"), a
+  `Default` impl with one caller, a separate displayer type for a trivial
+  format, one-row tables that amount to a `bool`, an error type that avoids
+  implementing `std::error::Error`, and configuration knobs nobody asked for.
+- Two functions are usually better than one function with a mode parameter.
+  "I can't really imagine having code that wants to be able to call
+  `support_bundle_create` with either provenance dynamically." They can
+  share a helper if that helps, but "I wouldn't necessarily expect that
+  there _has_ to be a shared helper function if the code is different
+  enough".
+- An abstraction doesn't have to mirror the primitive it wraps ("we don't
+  _need_ to reproduce the same API shape as `tokio::sync::watch`"). Give
+  callers the interface they need.
+- Generalize when it makes the code clearer or removes duplication that
+  would drift, and not otherwise. Near-duplicate sibling functions are
+  acceptable when merging them would need a mode parameter.
+
+### Defensive code, panics, and dead code
+
+- One defensive check where external data enters, or a `debug_assert!` whose
+  message states the invariant, is fine: "'statistically impossible' is not
+  the same as 'deterministically impossible'". Re-checking a lower layer's
+  contract at every call site is not; it ends up "obscuring the actual state
+  machine logic".
+- Panic, early, for programmer errors and for configuration that can never
+  work, so that tests fail loudly. Don't panic on "impossible" states that
+  come from stored data; return an error, skip the record, or log and carry
+  on.
+- Delete code nothing uses: collections built and then drained, leftovers
+  from abandoned plans, a second pass where one would do. Code kept on
+  purpose, such as the rest of an API being mirrored, is fine with
+  `#[allow(dead_code)]` and a reason.
+
+### Types
+
+- When a doc comment states a constraint ("1 through 8", "never null",
+  "never negative"), consider making a type enforce it. Which encoding you
+  pick matters less than whether the constraint is enforced.
+- Give distinct outcomes their own variants instead of one variant plus a
+  reason string. If an `Option` has a `None` that means something specific,
+  consider a named variant or a required value instead.
+- If callers often need only one variant's data, make that payload its own
+  struct, so functions can take it directly.
+- A safe `fn` that dereferences a raw pointer it can't validate is unsound;
+  make it `unsafe fn` with a `# Safety` section. If unsafe code relies on an
+  invariant that holds only by construction, put the invariant in a type
+  (`NonNull`), and give every `unsafe` block a `// SAFETY:` comment.
+
+### Organization and diffs
+
+- Keep a type's inherent methods in one `impl` block where possible, and
+  don't interleave another type's `impl` in the middle. Put public items
+  before the private helpers they call. (She calls the second a personal
+  preference.)
+- Organize modules and enums along the domain's real hierarchy. A prefix
+  shared by several names is a missing level (`WdcSn840Eol` →
+  `wdc::sn840::Eol`).
+- Keep unrelated changes out of the diff. Don't move comments, renumber
+  fixtures, or reformat lines you didn't need to touch ("why did the comment
+  move?"). In a refactor, move code verbatim and list the cleanups you left
+  for later. Do refactors in separate PRs from behavior changes.
+
+---
+
+## Errors
+
+- Say who failed to do what. "libnvme was not consulted about it" drew "are
+  we the ones who are responsible for 'consulting' libnvme?" Don't use the
+  passive to hide an actor who is known and whose identity tells the reader
+  what to fix. When two sources disagree, name both and both values.
+- Put enough identifying detail in errors and logs to act on, even for
+  "impossible" cases: the IDs involved, both colliding items.
+- Print the cause chain once. A variant that only wraps another error is
+  `#[error(transparent)]`; don't also interpolate `{0}` when callers print
+  chains.
+- Use an error type whose variants mean something to the caller, rather than
+  giving domain meanings to generic API error variants. If nothing ever
+  matches on the error, `anyhow` is fine.
+- Don't pass `&format!(...)` to a constructor that copies it; pass the
+  owned `String`.
+- Choose HTTP status codes by what the client should do next.
+
+## Logs and operator-facing output
+
+- Match the level to what happened: `error!` for bugs, corruption, or
+  things an operator must act on; `warn!` for degraded paths the code
+  expects; `info!` or `debug!` for expected events. An `error!` line names
+  the error condition, not the bookkeeping step that recorded it.
+- Include the IDs a reader needs to correlate the line, and, for repeated
+  "still waiting" messages, how long it has been.
+- Never print a status that misstates what the system did. Status lines read
+  left to right as "what failed: why".
+- In multi-line reports, give each field its own labeled line, and label
+  values by which moment or source they describe ("state before", "state
+  after").
+- Leave internal addressing out of operator messages unless it helps the
+  operator act. Carry renames through every string.
+- In omicron: `InlineErrorChain` for errors, slog's `%` and `?` sigils
+  rather than `.to_string()`, and lowercase messages.
+
+---
+
+## Prose: comments, docs, and messages
+
+This is the second most important part. Her rewrites move toward plain,
+literal, complete English that tells the reader what they need.
+
+### Say what the thing is and means
+
+- A doc comment says what a thing represents or does, for the reader who
+  uses it: "lead with what this type _represents_ and how it is used, before
+  going into detail about how it's implemented". Not when it gets set, what
+  reads it, or why it is a struct.
+- Put implementation details where they apply, not in API docs.
+- Don't restate the surrounding context, the module's purpose, or the task
+  you were given ("'claude decided to restate his prompt again' … always
+  rubs me wrong").
+- In tests, comments describe what the test confirms, treating the code
+  under test as a black box, so the comment doesn't become false when the
+  implementation changes.
+
+### Write it literally
+
+- Don't drop the verb. A function summary starts with a verb in whichever
+  mood the file already uses ("Returns" or "Return"). Explanatory sentences
+  have a subject and a verb. Field docs may follow their neighbors' form
+  ("Set when termination of the VMM is requested.").
+- Don't give data objects actions they don't perform: "requests see no MGS
+  for their rack". Name the real actor,
+  use "we" for what the code does, or use the passive when the actor doesn't
+  matter.
+- Check possessives and direction. "a sled cubby's SP state": the cubby has
+  no SP. "a management gateway's request" is not "a request to the
+  management gateway".
+- Don't coin terms. If you have to ask whether "universe" or "dominance
+  rule" is "a term of art being defined here", it isn't one. Use the team's
+  words; define a new term once, explicitly, only if it will recur.
+- Avoid aphorisms and compressed antithesis ("costs only the locations,
+  never the disks"), spatial metaphors, and
+  sentences "so eloquent it feels like the meaning has been misplaced".
+- Avoid noun stacks built from bare-name clauses ("the entry the step
+  found", "the underlay subnets DDM advertises"); write "found by the
+  step", "advertised by DDM".
+- Each comment makes sense on its own. Name what you're referring to ("at
+  expunge request creation", not "at creation").
+- Don't overclaim. Don't present a heuristic as a guarantee, don't imply a
+  future fix ("nothing checks expiry today") without an issue link, and
+  never make up a rationale.
+- Vary your connectives naturally. Any one phrase ("Therefore,", "Note
+  that", "This way,") showing up in every paragraph is a tic.
+
+### How much to write
+
+She asks for comments where code is surprising, long, ordering-sensitive, or
+deliberately roundabout: a comment per arm of a non-obvious `match`, a
+numbered list of steps for a function that does a lot, "why this and not the
+obvious version", a warning where the next mistake would happen, a note
+separating two concepts that share a word, and anything you had to explain
+in conversation. She asks for comments to be cut when they restate the code
+or the context, point elsewhere without adding anything, or say the same
+thing twice.
+
+Private helpers with obvious behavior need a line or nothing. Document every
+`None` and `Err` condition on public items, not every no-op branch of a
+private method. In a long function, short step labels (`// poll the task`)
+are fine.
+
+She uses humor in comments, always next to a complete literal explanation,
+never in place of one. Don't add jokes, and don't remove hers.
+
+### Proofread
+
+Re-read every comment you touched after a rename or refactor. A doc that
+describes an earlier version of the function is a bug.
+
+---
+
+## Naming
+
+- A name says exactly what the code does or holds, not something nearby:
+  `should_stop_for_update`, not `stopped_for_update`, when it means "should";
+  `activity` rather than `outcome` for what one iteration did;
+  `Unimplemented` rather than `NotDrivenYet` for code that doesn't exist yet.
+- Use the established term ("diagnosis engine", not "diagnoser"), and don't
+  shorten a term into a different one ("bundles" when there are also zone
+  bundles).
+- Spell out ambiguous abbreviations, even ones inherited from a C API.
+- Derive names from their context to avoid stutter (`slippy::Note`, not
+  `SlippyNote`), unless a glob re-export would make the short name
+  ambiguous.
+- Follow house suffixes and conventions: `_on_conn`, `_query`, `_batched`,
+  `as_` vs. `to_` per the Rust API guidelines.
+- Sibling names share a verb, and siblings that differ have names that show
+  how (`read_reg` and `read_reg_bytes`).
+- Don't rename things unless the new name is concretely better.
+
+## Tests
+
+- Assert on effects, not just return values: "you could easily make this
+  test pass with an `audit_log_cleanup` method that doesn't actually delete
+  anything".
+- Don't test the framework ("does diesel work?") or a non-requirement.
+- She prefers separate `#[test]` functions that call a shared helper over a
+  loop over a table of cases, so failures are reported per case and run in
+  parallel (take it or leave it).
+- Give new fields realistic fixture values, and keep correlated fixture
+  fields consistent.
+- Look in the shared test-utils crate before writing a helper.
+- Take "now" from the inputs, not the wall clock, in logic you want to test
+  deterministically.
+
+---
+
+## Calibration
+
+She hedges nearly everything ("take it or leave it", "nit", "feel free to
+ignore me"), and authors adopt nearly all of it anyway, so hedged comments
+are still real preferences. She also concedes readily to a concrete reason:
+the expected scale, a test that needs the type, a type in another crate, a
+const-eval limitation. A departure with a reason written at the site settles
+the question; a departure with no reason gets flagged.
+
+None of these drew objections, so don't contort code to avoid them:
+left-to-right method chains; `let ... else`; `?` on `Option`; short iterator
+pipelines (`chunk_by` drew "cute!"); closures used as callbacks; nested
+matches for decision tables; free functions whose subject is a foreign type;
+long doc comments that explain why; deterministic arbitrary tie-breaks with
+a comment; near-duplicate siblings; larger cleanups deferred to follow-up
+PRs.
+
+Readable doesn't mean shortest or longest. Several accepted fixes made code
+longer (named `let`s, separate `let ... else` statements); several made it
+shorter (`ok_or()?`, `..`, an array literal). Choose what a reader
+understands on the first pass.
+
+## Smells to check before handing back
+
+- Would I have to explain any of this expression aloud to a colleague?
+- Does any function exist only to be called once from a place where its
+  body would read just as well? Conversely, is any function so long that a
+  reader loses track of which step they're in?
+- Did I write the same block more than twice to avoid a helper?
+- Is there a tuple, `bool`, or slice bound carrying meaning a name should?
+- Did I invent a helper, trait impl, type, or parameter that the codebase
+  already has, or that nothing needs yet?
+- Does any comment restate the code, the context, or my instructions? Does
+  any comment use a word I made up?
+- Does one connective or sentence shape repeat through my comments?
+- Does any log line, error, or status misstate what happened?
+- Does anything in the diff touch lines the change didn't need?

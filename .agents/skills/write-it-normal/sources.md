@@ -19,8 +19,43 @@ review summaries, and conversation comments on these pull requests:
 
 There was also [omicron#11867](https://github.com/oxidecomputer/omicron/pull/11867),
 which Eliza wrote herself to restructure the code in omicron#11590. It is the
-source of the inlined-loop example in `SKILL.md`, and it is the most direct
-evidence of the code shape she prefers.
+source of the topology-bays example in `examples.md`, and it is the most
+direct evidence of the code shape she prefers.
+
+## Second round (December 2026)
+
+The first draft was too strict, and the first test showed it (see
+`evaluation.md`). The revision drew on three more sources:
+
+- **Her reviews on 51 more PRs**, mostly omicron, plus propolis#1266,
+  libnvme#21, and hubris#2791: about 650 more comments. These added the
+  "extract for an overview" side of the helper rule (omicron#10541), the
+  explicit rejection of "scopes `?`" as a reason for a helper (omicron#11253),
+  the compact-idiom direction ("the much normaler", omicron#11504), the
+  ceremony pushback (omicron#10108, #10090, #10200, #10533, #11331, #11487),
+  separate functions instead of mode parameters (omicron#10533, #10535),
+  keyed collections (omicron#10877, #10460, #10353, #10541), exhaustive
+  destructuring (omicron#10200, #10143, #10210), panic policy (omicron#10345,
+  #10399, #11380), diff hygiene (omicron#10535, #11504), doc comments that say
+  what a thing means (omicron#10533, #11173), the dislike of table-driven
+  tests (omicron#11504), and most of the naming section.
+- **Her own omicron PRs** (34 of them, in Nexus, FM, sled-agent,
+  illumos-utils, sp-sim, and common). The "Shapes Eliza reaches for" section
+  and most of `examples.md` come from these, especially omicron#11538,
+  #10936, #11696, #11727, #11776, #10835, #11816, #11462, and #11823.
+- **Her code outside omicron**: parallel-task-set, hubris, MGS, pmbus, and
+  older code in mycelium/maitake and thingbuf, written before AI coding
+  assistants. These confirmed that the shapes in her omicron code are her own
+  (loop-with-match, decision enums, block expressions, question-form
+  comments) and showed which draft rules her own code breaks: nested matches
+  in state machines, left-to-right method chains, private tuple returns, and
+  short step-label comments.
+
+Rules that her own code or later reviews contradicted were loosened rather
+than kept with exceptions bolted on: "one step per statement", "no nested
+`match`", "inline single-use helpers", the tuple rules, "every comment is a
+complete sentence", the function-summary mood, and "wait for more than two
+implementations" (dropped as overfitted).
 
 Across the nine PRs there were about 270 `@hawkw` comments. In nine of them,
 she attributed a construction or a comment to Claude:
