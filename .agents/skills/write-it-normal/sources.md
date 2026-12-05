@@ -57,6 +57,57 @@ than kept with exceptions bolted on: "one step per statement", "no nested
 complete sentence", the function-summary mood, and "wait for more than two
 implementations" (dropped as overfitted).
 
+## Third round (December 5, 2026)
+
+Eliza left more review comments on omicron#11992 and omicron#12018 after the
+first extraction. New or strengthened rules from them:
+
+- Bind a multi-line `match` scrutinee with `let` first: the `WriteOutcome`
+  thread in 11992 (`sled_expunge.rs`) and the `tokio::time::timeout` thread
+  in 12018. In 11992 she added: "not convinced this one is particularly
+  exclusive to LLMs, i see it in human-written code a lot too, i just
+  personally try to avoid it!"
+- Inline thin single-use helpers into one top-down block: the
+  `drive_with_timeout` and `timed_out_activity` threads in 12018.
+- Say when indirection exists only for test injection: the `discover_mgs`
+  callback and `PowerOffDriver` trait threads in 12018.
+- Somewhat general-purpose interfaces: the `ignition_power_off` thread in
+  12018, building on the `read_sp`/`GatewaySpError` thread in omicron#12028.
+- Apply the same error classification to sibling operations: the
+  `IgnitionPowerOffFailed` thread in 12018.
+- Describe exactly what a hardware operation does: "the cubby's power is
+  already cut" in 12018.
+- Operator text without internal component names, and reporting failed
+  attempts even after a successful fallback: the `messages.rs` and omdb
+  threads in 12018.
+- An oddly named type needs a doc comment: `AtRecordedCubby` in 12018.
+- rustfmt doesn't reformat macro invocations: the 80-column thread in 11992
+  (the author's reply supplied the reason).
+
+Two comments from this round were not added as rules, because she conceded
+them: returning a stream instead of collecting it ("the `Vec` we allocate
+here is going to have like 0-3 elements in it, so who cares"), and logging a
+status-serialization failure (the background task framework already logs the
+result).
+
+## The Lineage section
+
+The Lineage section in `SKILL.md` maps the guidance to John Ousterhout's *A
+Philosophy of Software Design* (deep modules, information hiding, pulling
+complexity downward, somewhat general-purpose interfaces, defining errors out
+of existence, comments that describe what code can't) and contrasts it with
+Robert Martin's *Clean Code*, at Eliza's request. The book descriptions are
+paraphrased from memory of the books, not quoted, and are worth checking
+against the text if any of them matter for a decision. The "Uncle Bob" quote
+is from omicron#11253.
+
+The "Depth applies to behavior, not to data" bullet comes from Eliza's own
+explanation in conversation of why her preference for small newtypes and
+argument structs doesn't conflict with Ousterhout's warning about many small
+classes. In Java a class is always a unit of behavior and usually a file, so
+small classes become "a maze of twisty little wrappers". In Rust a struct can
+be plain data that names two values in a file that still reads top down.
+
 Across the nine PRs there were about 270 `@hawkw` comments. In nine of them,
 she attributed a construction or a comment to Claude:
 

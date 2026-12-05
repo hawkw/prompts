@@ -116,6 +116,84 @@ Prose from the same PRs:
 | Nothing is behind this bay. | The bay is empty. |
 | This bay does not keep the disk. If it read the disk on this poll, report the duplicate; an unreadable bay stays unreadable. | This disk was already reported in another bay. If we read the disk in this bay on this poll, report the duplicate. A previously unreadable bay stays unreadable. |
 
+## Two thin helpers inlined into a closure (omicron#12018)
+
+The original had a free function that mapped over requests, a single-use
+method `PowerOffPassRequest::drive_with_timeout`, and a single-use free
+function `timed_out_activity` that only its timeout arm called:
+
+```rust
+async fn drive_requests_with_timeout<D: PowerOffDriver>(
+    log: &Logger,
+    requests: Vec<PowerOffPassRequest>,
+    driver: &D,
+) -> Vec<SledExpungeRequestStatus> {
+    stream::iter(requests)
+        .map(|request| request.drive_with_timeout(log, driver))
+        // ...
+}
+
+impl PowerOffPassRequest {
+    async fn drive_with_timeout<D: PowerOffDriver>(self, log: &Logger, driver: &D)
+        -> SledExpungeRequestStatus
+    {
+        let Self { listed, current, mut progress } = self;
+        let activity = match tokio::time::timeout(
+            POWER_OFF_PER_REQUEST_TIMEOUT,
+            driver.drive(&current, &mut progress),
+        )
+        .await
+        {
+            // ...
+        };
+        // ...
+    }
+}
+
+fn timed_out_activity(log: &Logger, progress: &RequestProgress)
+    -> SledExpungeRequestActivity
+{
+    // ... logs, then builds `PowerOffTimedOut` ...
+}
+```
+
+Eliza suggested putting all of it in the closure, so that "we can just see
+basically the whole thing in one place as top-down, straight-line code":
+
+```rust
+.map(|PowerOffPassRequest { listed, current, mut progress }| async move {
+    let result = tokio::time::timeout(
+        POWER_OFF_PER_REQUEST_TIMEOUT,
+        driver.drive(&current, &mut progress),
+    )
+    .await;
+    let activity = match result {
+        Ok(activity) => activity,
+        Err(_) => {
+            let operation = progress.operation;
+            error!(
+                log,
+                "driving sled expunge request timed out (it will be \
+                 retried on the next activation)";
+                "timeout" => ?POWER_OFF_PER_REQUEST_TIMEOUT,
+                "operation" => operation.description(),
+            );
+            SledExpungeRequestActivity::PowerOffTimedOut { operation }
+        }
+    };
+    SledExpungeRequestStatus {
+        power_check: progress.power_check,
+        ..SledExpungeRequestStatus::new(&listed, activity)
+    }
+})
+```
+
+Three things are worth noticing. The closure destructures its argument in the
+parameter position. The multi-line `timeout(...).await` is bound to `result`
+before the `match`, rather than being the scrutinee. And `driver.drive` stays
+indirect only because tests inject a fake driver; her footnote says
+"otherwise, i'd suggest inlining that too!"
+
 ## Expressions
 
 ```rust

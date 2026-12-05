@@ -65,6 +65,76 @@ cases not mentioned in this file.
    prompt back into comments, without asking whether makes sense in a new
    context.
 
+## Lineage: Ousterhout, not Clean Code
+
+John Ousterhout's *A Philosophy of Software Design* is a good model for the
+judgment this skill asks for. Robert Martin's *Clean Code* is a good catalog
+of the habits it asks you to unlearn. Eliza has said as much in review: one
+single-use helper "kind of seems like a function that only got created
+because Claude was pre-trained on some 'Uncle' Bob Martin nonsense or
+something."
+
+From Ousterhout, keep these ideas in mind:
+
+- **Complexity is whatever makes code hard to understand or change.** Line
+  count, function length, and argument count are not the measure.
+- **Deep modules.** A function, type, or module earns its place when its
+  interface is much simpler than what it hides. A helper whose signature is
+  as complicated as its body, or that only forwards to another call, is
+  shallow: the reader pays for the jump and learns nothing. This is the test
+  behind most of the inline-or-extract advice below.
+- **Depth applies to behavior, not to data.** Ousterhout's warning about
+  many small classes comes from Java, where a class is always a unit of
+  behavior in its own file. In Java, small classes mean "a maze of twisty
+  little wrappers" that the reader has to visit one at a time. A Rust struct
+  with public fields has no behavior to hide: its fields are its interface,
+  it can sit next to the code that uses it, and it gives names to values
+  that would otherwise be positional. Argument structs, named-field outcome
+  enums, and small data types are cheap, and the depth test doesn't apply to
+  them. It does apply once a type carries behavior. A newtype that validates
+  or enforces an invariant is deep. A wrapper that forwards the inner type's
+  methods one by one, or `Deref`s to it, is the Java wrapper again.
+- **Information hiding.** Each piece of knowledge lives in one place. When
+  two functions can only be understood together, or a helper's return type
+  exists to tell the caller what to do next, knowledge has leaked across the
+  boundary.
+- **Pull complexity downward.** If every caller would have to handle
+  something (classifying an upstream error, retrying, choosing an SP type),
+  the callee should handle it once.
+- **Somewhat general-purpose interfaces.** Implement what's needed now, but
+  shape the interface around the general concept when that costs nothing:
+  take an `SpType` argument instead of hard-coding sleds. That is different
+  from speculative generality, which adds parameters and type machinery for
+  callers that don't exist.
+- **Define errors out of existence.** Prefer types and APIs in which the
+  error case can't arise over code that detects it.
+- **Comments describe what the code can't.** Interface comments say what a
+  thing means and promises; implementation comments say why. Neither restates
+  the code. If something is hard to name or hard to describe, that is a
+  design problem to look at, not a wording problem.
+
+*Clean Code* is where many agent habits come from. Its rules are often
+applied as metrics, and each produces a shape she has flagged:
+
+- Making functions as small as possible, and extracting until nothing more
+  can be extracted, produces "a maze of tiny little free functions" and thin
+  wrappers.
+- Treating comments as a failure to express yourself in code, and letting
+  names stand in for comments, produces long descriptive names with no
+  explanation of *why*, which is the opposite of what she asks for.
+- Minimizing argument counts by moving values into fields produces methods
+  that must be called in a certain order, with that order written nowhere.
+- Replacing `switch` statements with polymorphism produces trait
+  hierarchies where an enum and an exhaustive `match` would be clearer.
+- DRY applied to code that merely looks alike produces mode parameters and
+  shared helpers that couple unrelated paths.
+
+Some *Clean Code* advice happens to agree with her: split a function that
+takes a flag argument, order a file from the top down, and don't give a
+"constructor" side effects. The problem is not that every rule is wrong. It
+is following rules instead of asking whether the reader is better off. This
+skill can be misused the same way.
+
 ---
 
 ## Code shape
@@ -80,9 +150,13 @@ depends on the code:
 
 - **Inline** a helper when the reader has to jump to it to understand what 
   actually happens ("now, when i read the code, I have to go jump over the 
-  function t find where the actual behavior lives"), when its signature exists
+  function to find where the actual behavior lives"), when its signature exists
   only to carry `continue` or `return` back to its one caller, or when it is a
-  thin wrapper around one call to another function.
+  thin wrapper around one call to another function. Two single-use helpers
+  that only make sense together (a `drive_with_timeout` whose timeout arm
+  calls a `timed_out_activity` defined elsewhere) usually read better as one
+  block of "top-down, straight-line code" at the call site, even if that
+  block lives in a closure passed to `.map`.
 - **Extract** a function or method when it lets a top-level function read as
   an overview of its steps ("it feels nice to have the top level function just
   call all the different loader functions … so that we can see a high-level
@@ -96,6 +170,11 @@ depends on the code:
   An `async { ... }.await` block or a block expression often does the same
   job inline. If you extract for this reason, say so where the helper is
   called.
+- If a callback, trait, or generic parameter exists only so tests can inject
+  a fake, say so in its doc comment. Otherwise "the reader is left wondering
+  if there is a case in the production code where this is called with
+  different values." Keep that indirection as small as possible, and call
+  everything else directly.
 
 Both extremes are wrong. A loop body that is twenty tiny functions is "a maze
 of tiny little free functions"; a 200-line function that repeats itself to
@@ -155,6 +234,10 @@ each arm, and the per-node work in a few well-named methods.
   reader could mistake it, even when the language does not require a label.
 - If every arm of a `match` computes the same thing, compute it once above
   the `match`.
+- If the expression being matched on spans several lines, bind it with `let`
+  first and match on the binding, so the `match` doesn't open with a line
+  that is just `) {`. (She calls this a personal preference and notes humans
+  write it too, but she asked for it twice.)
 
 ### Closures
 
@@ -241,8 +324,12 @@ variant would need a decision.
 - An abstraction doesn't have to mirror the primitive it wraps ("we don't
   _need_ to reproduce the same API shape as `tokio::sync::watch`"). Give
   callers the interface they need.
-- Generalize when it makes the code clearer or removes duplication that
-  would drift, and not otherwise. Near-duplicate sibling functions are
+- Make interfaces somewhat general when it costs nothing, as described in
+  Lineage. She asked for `read_sled_cubby` and the sled power-off method to
+  take an `SpType` instead of hard-coding sleds, and for the SP error
+  classification to be a type every MGS caller can use, rather than a
+  sled-specific helper. Don't add
+  generality that needs new machinery. Near-duplicate sibling functions are
   acceptable when merging them would need a mode parameter.
 
 ### Defensive code, panics, and dead code
@@ -326,8 +413,16 @@ variant would need a decision.
 - In multi-line reports, give each field its own labeled line, and label
   values by which moment or source they describe ("state before", "state
   after").
-- Leave internal addressing out of operator messages unless it helps the
-  operator act. Carry renames through every string.
+- When a fallback succeeds after earlier attempts failed (one MGS failed,
+  the next worked), still report the failed attempts in the status.
+- Operator messages lead with what happened to the thing the operator cares
+  about: "The sled could not be powered off", "another baseboard was found in
+  the cubby". Leave out internal components ("Nexus could not...", "a
+  management gateway found...") and internal addressing unless they help the
+  operator act. The passive is fine here, because the internal actor isn't
+  something the operator can do anything about. Check the product docs for
+  the user-facing term ("cubby" or "sled slot").
+- Carry renames through every string.
 - In omicron: `InlineErrorChain` for errors, slog's `%` and `?` sigils
   rather than `.to_string()`, and lowercase messages.
 
@@ -379,6 +474,11 @@ literal, complete English that tells the reader what they need.
 - Don't overclaim. Don't present a heuristic as a guarantee, don't imply a
   future fix ("nothing checks expiry today") without an issue link, and
   never make up a rationale.
+- Describe exactly what an operation does, especially to hardware. "On
+  success, the cubby's power is already cut" was wrong: the command tells
+  the SP in that slot to power its system off, and a different sled put in
+  the same cubby would be powered. That confusion had already come up in
+  customer conversations.
 - Vary your connectives naturally. Any one phrase ("Therefore,", "Note
   that", "This way,") showing up in every paragraph is a tic.
 
@@ -404,7 +504,10 @@ never in place of one. Don't add jokes, and don't remove hers.
 ### Proofread
 
 Re-read every comment you touched after a rename or refactor. A doc that
-describes an earlier version of the function is a bug.
+describes an earlier version of the function is a bug. rustfmt doesn't
+reformat the inside of macro invocations like slog's `warn!(log, "..."; ...)`
+or the continuation lines of string literals, so wrap those to 80 columns
+by hand.
 
 ---
 
@@ -425,6 +528,9 @@ describes an earlier version of the function is a bug.
   `as_` vs. `to_` per the Rust API guidelines.
 - Sibling names share a verb, and siblings that differ have names that show
   how (`read_reg` and `read_reg_bytes`).
+- If a name is hard to pick or reads oddly (`AtRecordedCubby`), give it a
+  doc comment that says what it means, and consider whether the type is
+  doing one clear thing.
 - Don't rename things unless the new name is concretely better.
 
 ## Tests
@@ -459,8 +565,8 @@ left-to-right method chains; `let ... else`; `?` on `Option`; short iterator
 pipelines (`chunk_by` drew "cute!"); closures used as callbacks; nested
 matches for decision tables; free functions whose subject is a foreign type;
 long doc comments that explain why; deterministic arbitrary tie-breaks with
-a comment; near-duplicate siblings; larger cleanups deferred to follow-up
-PRs.
+a comment; near-duplicate siblings; collecting a small stream into a `Vec`;
+larger cleanups deferred to follow-up PRs.
 
 Readable doesn't mean shortest or longest. Several accepted fixes made code
 longer (named `let`s, separate `let ... else` statements); several made it
@@ -471,8 +577,13 @@ understands on the first pass.
 
 - Would I have to explain any of this expression aloud to a colleague?
 - Does any function exist only to be called once from a place where its
-  body would read just as well? Conversely, is any function so long that a
-  reader loses track of which step they're in?
+  body would read just as well? Is any helper's interface about as
+  complicated as its body? Conversely, is any function so long that a reader
+  loses track of which step they're in?
+- Do any two functions only make sense when read together?
+- Is any indirection there only for tests, and does its doc say so?
+- Was any name hard to pick, or any function hard to describe in one
+  sentence?
 - Did I write the same block more than twice to avoid a helper?
 - Is there a tuple, `bool`, or slice bound carrying meaning a name should?
 - Did I invent a helper, trait impl, type, or parameter that the codebase
