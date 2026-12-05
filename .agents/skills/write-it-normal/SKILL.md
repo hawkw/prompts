@@ -542,9 +542,14 @@ by hand.
  `if` didn't do that), a framework ("does diesel work?") or a non-requirement.
 - She prefers separate `#[test]` functions that call a shared helper over a
   loop over a table of cases, so failures are reported per case and cases can
-  run in parallel.
+  run in parallel. The exception is a test that iterates over something defined
+  in the production code (every variant of an enum, every registered
+  resource, every table in the schema). That kind of test covers new cases
+  exhaustively, without anyone having to remember to write a new test. A
+  loop over cases written out in the test is what to avoid.
 - Give new fields realistic fixture values, and keep correlated fixture
-  fields consistent.
+  fields consistent. When a test doesn't check a value, make it obviously
+  fake, so a reader doesn't assume the test depends on it.
 - Look in the shared test-utils crate before writing a helper.
 - Take "now" from the inputs, not the wall clock, in logic you want to test
   deterministically.
