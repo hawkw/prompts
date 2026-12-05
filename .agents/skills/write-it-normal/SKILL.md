@@ -373,7 +373,7 @@ literal, complete English that tells the reader what they need.
   sentences "so eloquent it feels like the meaning has been misplaced".
 - Avoid noun stacks built from bare-name clauses ("the entry the step
   found", "the underlay subnets DDM advertises"); write "found by the
-  step", "advertised by DDM".
+  step" and "advertised by DDM".
 - Each comment makes sense on its own. Name what you're referring to ("at
   expunge request creation", not "at creation").
 - Don't overclaim. Don't present a heuristic as a guarantee, don't imply a
@@ -412,12 +412,12 @@ describes an earlier version of the function is a bug.
 
 - A name says exactly what the code does or holds, not something nearby:
   `should_stop_for_update`, not `stopped_for_update`, when it means "should";
-  `activity` rather than `outcome` for what one iteration did;
-  `Unimplemented` rather than `NotDrivenYet` for code that doesn't exist yet.
+  `activity` rather than `outcome` for one iteration of an operation that hasn't
+  ended yet.
 - Use the established term ("diagnosis engine", not "diagnoser"), and don't
-  shorten a term into a different one ("bundles" when there are also zone
-  bundles).
-- Spell out ambiguous abbreviations, even ones inherited from a C API.
+  shorten a term into a different one (turning "support bundles" into "bundles"
+  when there are also "zone bundles").
+- Spell out ambiguous abbreviations, in a comment if not in a name.
 - Derive names from their context to avoid stutter (`slippy::Note`, not
   `SlippyNote`), unless a glob re-export would make the short name
   ambiguous.
@@ -432,10 +432,11 @@ describes an earlier version of the function is a bug.
 - Assert on effects, not just return values: "you could easily make this
   test pass with an `audit_log_cleanup` method that doesn't actually delete
   anything".
-- Don't test the framework ("does diesel work?") or a non-requirement.
+- Don't test the language (such as a test that would only fail if `match` or 
+ `if` didn't do that), a framework ("does diesel work?") or a non-requirement.
 - She prefers separate `#[test]` functions that call a shared helper over a
-  loop over a table of cases, so failures are reported per case and run in
-  parallel (take it or leave it).
+  loop over a table of cases, so failures are reported per case and cases can
+  run in parallel.
 - Give new fields realistic fixture values, and keep correlated fixture
   fields consistent.
 - Look in the shared test-utils crate before writing a helper.
