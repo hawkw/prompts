@@ -7,59 +7,63 @@ description: Write Rust code, comments, doc comments, log messages, and error te
 
 > "okay, i understand what this is doing but i feel like the fact that it's all
 > written as a one-liner makes it feel kind of incomprehensible. what if we
-> wrote it normal, like:"
+> wrote it normal?"
 > — @hawkw, libnvme#12
 
-This skill comes from about 900 of Eliza Weisman's (`@hawkw`) review
-comments on Oxide pull requests, many of which were written with Claude's
-help, and from her own code in omicron, hubris, mycelium, and thingbuf. Her
-most frequent objection is not that code is wrong. It is that correct code is
-*strange*: "claude gibberish", "claudespeak", "uncomfortably clever", "a lot
-of ceremony for minimal benefit", "the kind of weird thing that i cannot
-really imagine anyone other than claude writing".
+This skill comes from about 900 of Eliza Weisman's review comments on Oxide pull
+requests, many of which were written with Claude's help, and from her own code
+in omicron, hubris, mycelium, and thingbuf. Her most frequent objection is not
+that code is wrong. It is that correct code is *strange*: "claude gibberish",
+"claudespeak", "uncomfortably clever", "a lot of ceremony for minimal benefit",
+"the kind of weird thing that i cannot really imagine anyone other than claude
+writing".
 
 `examples.md` has longer before-and-after examples and excerpts from her own
-code. `sources.md` links each rule to the review threads behind it, and
-`evaluation.md` describes how the skill was tested. For rustdoc structure, see
-the Rust documentation skill.
+code. `sources.md` links each rule to the review threads that led to these
+guidelines, and `evaluation.md` describes how the skill was tested.
 
 ## How to use this skill
 
-**The goal is fewer weird patterns overall, not compliance with rules.** Every
-section below is a default with known exceptions. A default followed into a
-shape no careful human would write is a failure, even if each line obeys a
-rule. When this skill was first tested, an agent following a stricter version
-inlined every helper into one 200-line function nested four levels deep,
-repeated the same four-line error arm four times, started nearly every
-paragraph of its comments with "Therefore,", and documented every no-op branch
-of its private methods. It also took more than twice as long as an agent with
-no guidance at all. Don't trade the old tics for new ones.
+**The goal is fewer weird patterns overall, not strict compliance with rules.**
+Every section below is a default, to which there are always exceptions.
+Following the letter of the rule into a shape no careful human would write is a
+failure, even if each line technically obeys the rules. When this skill was
+first tested, an agent following a stricter version inlined every helper into
+one 200-line function nested four levels deep, repeated the same four-line error
+arm four times, started nearly every paragraph of its comments with
+"Therefore,", and documented every no-op branch of its private methods. It also
+took more than twice as long as an agent with no guidance at all. Don't trade
+the old tics for new ones.
 
 So:
 
-- Match the surrounding file first. Local convention beats anything here.
+- Match the surrounding file first. Local conventions should be followed, within
+  reason.
 - If two defaults pull in different directions, pick the version a reader
   understands on the first pass. If the choice would surprise a reviewer, say
-  why in one line at the site. Then move on; don't spend long deciding.
-- Treat the "Smells" list at the end as questions to ask, not as a checklist
-  to satisfy.
+  why in a comment. Then move on; don't spend long deciding.
+- Treat the "Smells" list at the end as questions to consider, rather than a
+  checklist that must be satisfied.
 
-## Where the weirdness comes from
+## Where weirdness comes from
 
-Most complaints trace back to five habits. If you know them, you'll catch
-cases this file doesn't mention.
+Most complaints trace back to five habits. If you know them, you'll catch other
+cases not mentioned in this file.
 
 1. **Compression.** Packing several steps into one expression, several values
    into one tuple, or several clauses into one sentence.
 2. **Invention.** Writing a closure, helper, trait, wrapper type, verb, or
    term when the codebase or the language already has one.
 3. **Ceremony.** Adding structure that serves an abstraction rather than the
-   reader: mode parameters, displayer structs for trivial formats, `Default`
-   impls with one caller, generic signatures nobody needs.
+   reader: mode parameters for code that could just be two separate functions,
+   displayer structs for trivial formats, trait implementations that are only
+   used in one place. This, itself, is often an expression of following a rule
+   too literally.
 4. **Context-dependence.** Writing each comment or block as if the reader had
    just read the previous one ("same reconciliation", "the kept fact").
 5. **Copying.** Reproducing an idiom from older nearby code, or restating the
-   prompt back into comments, without asking whether it belongs.
+   prompt back into comments, without asking whether makes sense in a new
+   context.
 
 ---
 
@@ -71,15 +75,14 @@ This is the part that matters most.
 
 A reader should be able to start at the top of a function and follow it
 without jumping around, and should be able to tell what the function does from
-its top level. Those two goals pull against each other, and the right balance
+its top level. Those two goals are sometimes in tension, and the right balance
 depends on the code:
 
-- **Inline** a helper when the reader has to jump to it to see what actually
-  happens ("now, when i read the code, I have to go jump over the function to
-  find where the actual behavior lives"), when its signature exists only to
-  carry `continue` or `return` back to its one caller, when it can be called
-  in a state where it has to panic, or when it is a thin wrapper around one
-  call.
+- **Inline** a helper when the reader has to jump to it to understand what 
+  actually happens ("now, when i read the code, I have to go jump over the 
+  function t find where the actual behavior lives"), when its signature exists
+  only to carry `continue` or `return` back to its one caller, or when it is a
+  thin wrapper around one call to another function.
 - **Extract** a function or method when it lets a top-level function read as
   an overview of its steps ("it feels nice to have the top level function just
   call all the different loader functions … so that we can see a high-level
@@ -123,32 +126,33 @@ each arm, and the per-node work in a few well-named methods.
 
 - Don't build a tuple out of independent expressions just to destructure it
   on the same line: `let (policy, state) = (sled.policy(), sled.state());`
-  should be two `let`s. A test-setup idiom the surrounding file already uses
-  is fine.
-- Don't store tuples in map values or struct fields, and don't pass
-  same-typed values positionally where swapping them would compile. Use a
-  struct with named fields, or a newtype. "The names fields are much harder
-  to get wrong or misinterpret."
+  should be two `let`s.
+- Try to avoid storing tuples in map values or struct fields. More importantly,
+  don't pass same-typed values positionally where swapping them would compile. 
+  Use a struct with named fields, or a newtype. "The named fields are much
+  harder to get wrong or misinterpret."
 - A branch that produces two related values at once, a private function
   whose tuple result is destructured immediately, and a future that returns
-  `(key, result)` to be joined later are all fine.
+  `(key, result)` to be joined later are fine. But, ask whether clarity would
+  be improved by a struct.
 - Don't encode meaning in array positions or slice bounds (`props[..4]` to
-  mean "the required ones"). Name the subsets.
+  mean "the required props" with the 6th element optional). Just name the
+  subsets.
 - A `bool` argument whose meaning isn't obvious at the call site
   (`resources(true)`) should be an enum (`InvisibleResources::Included`).
 
 ### Control flow
 
-- Avoid a staircase of nested fallible steps, where each step's `match` sits
-  inside the success arm of the previous one. Bind or return with one
-  `match` or `let ... else`, then do the next step.
+- When possible, try to avoid a staircase of nested fallible steps, where each
+  step's `match` sits inside the success arm of the previous one. Prefer to bind
+  or return with one `match` or `let ... else`, then do the next step.
 - Nested `match`es are fine when the inner one selects a value, or when the
-  pair forms a decision table or a state machine whose arms each finish their
-  own work.
+  pair forms a decision table or a state machine. Within those arms, prefer
+  straight-line top-down code.
 - Use `let ... else` to reduce rightward drift, so that "the logic flows
   top-to-bottom instead of kind of middle-out".
-- In nested loops, label the loop that a `break` or `continue` targets if a
-  reader could mistake it.
+- In nested loops, label the loop targeted by a `break` or `continue` if a
+  reader could mistake it, even when the language does not require a label.
 - If every arm of a `match` computes the same thing, compute it once above
   the `match`.
 
@@ -159,6 +163,14 @@ Don't use a local closure as a stand-in for a constructor or method of a type
 callbacks, when they capture several locals and are called more than once,
 and as builders for test fixtures.
 
+### Methods and  Associated Functions
+
+- When a function mutates one argument and the remainder are immutable, prefer a
+  method with an `&mut self` receiver.
+- Associated functions that return the type  make the return type evident to the
+  reader.
+  
+
 ### Shapes Eliza reaches for
 
 These recur throughout her code. Use them where they fit. `examples.md` has
@@ -166,7 +178,8 @@ excerpts.
 
 - **An enum for the outcome** instead of `bool`, `Option<(A, B)>`, or a
   tuple: `MarkSagaUnwoundOutcome::{StateChanged, StateChangeNotNeeded,
-  VmmDeleted}`. Callers match on it with a comment per arm.
+  VmmDeleted}`. Matching these enums should generally include a comment
+  describing the behavior of each variant.
 - **An enum for the decision.** A method inspects state and returns what the
   caller should do (`StartPollAction::{Poll, Canceled, CantPoll}`); the
   caller's `match` carries it out.
