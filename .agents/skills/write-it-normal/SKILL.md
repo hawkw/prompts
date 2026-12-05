@@ -337,11 +337,6 @@ variant would need a decision.
 
 ### Errors you handle and errors you don't
 
-- One defensive check where external data enters, or a `debug_assert!` whose
-  message states the invariant, is fine: "'statistically impossible' is not
-  the same as 'deterministically impossible'". Re-checking a lower layer's
-  contract at every call site is not; it ends up "obscuring the actual state
-  machine logic".
 - Know which kind of error you're dealing with. An *operational error* is
   something a correct program will run into: a peer is down, a disk is full,
   a request has bad input, a database row doesn't parse. Handle it, or return
