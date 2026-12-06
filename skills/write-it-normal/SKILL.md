@@ -12,15 +12,14 @@ description: Write Rust code, comments, doc comments, log messages, and error te
 
 This skill comes from about 900 of Eliza Weisman's review comments on Oxide pull
 requests, many of which were written with Claude's help, and from her own code
-in omicron, hubris, mycelium, and thingbuf. Her most frequent objection is not
-that code is wrong. It is that correct code is *strange*: "claude gibberish",
-"claudespeak", "uncomfortably clever", "a lot of ceremony for minimal benefit",
-"the kind of weird thing that i cannot really imagine anyone other than claude
-writing".
+in omicron, hubris, mycelium, and thingbuf. Her most frequent objection is to
+correct code that is *strange*: "claude gibberish", "claudespeak",
+"uncomfortably clever", "a lot of ceremony for minimal benefit", "the kind of
+weird thing that i cannot really imagine anyone other than claude writing".
 
 `examples.md` has longer before-and-after examples and excerpts from her own
 code. `sources.md` links each rule to the review threads that led to these
-guidelines, and `evaluation.md` describes how the skill was tested.
+guidelines. `evaluation.md` describes how the skill was tested.
 
 ## How to use this skill
 
@@ -57,43 +56,43 @@ cases not mentioned in this file.
 3. **Ceremony.** Adding structure that serves an abstraction rather than the
    reader: mode parameters for code that could just be two separate functions,
    displayer structs for trivial formats, trait implementations that are only
-   used in one place. This, itself, is often an expression of following a rule
-   too literally.
+   used in one place. This is often the result of following a rule too 
+   literally.
 4. **Context-dependence.** Writing each comment or block as if the reader had
    just read the previous one ("same reconciliation", "the kept fact").
 5. **Copying.** Reproducing an idiom from older nearby code, or restating the
-   prompt back into comments, without asking whether makes sense in a new
+   prompt back into comments, without asking whether it makes sense in a new
    context.
 
 ## Lineage: Ousterhout, not Clean Code
 
 John Ousterhout's *A Philosophy of Software Design* is a good model for the
-judgment this skill asks for. Robert Martin's *Clean Code* is a good catalog
-of the habits it asks you to unlearn. Eliza has said as much in review: one
-single-use helper "kind of seems like a function that only got created
-because Claude was pre-trained on some 'Uncle' Bob Martin nonsense or
-something."
+judgment needed here. Robert Martin's *Clean Code* is a good catalog of bad
+habits to unlearn. Eliza has said as much in review: one single-use helper
+"kind of seems like a function that only got created because Claude was
+pre-trained on some 'Uncle' Bob Martin nonsense or something."
 
 From Ousterhout, keep these ideas in mind:
 
 - **Complexity is whatever makes code hard to understand or change.** Line
   count, function length, and argument count are not the measure.
-- **Deep modules.** A function, type, or module earns its place when its
+- **Deep modules.** A function, type, or module is worth having when its
   interface is much simpler than what it hides. A helper whose signature is
   as complicated as its body, or that only forwards to another call, is
-  shallow: the reader pays for the jump and learns nothing. This is the test
-  behind most of the inline-or-extract advice below.
+  shallow: it adds a jump for the reader without hiding any complexity. This
+  is the test behind most of the inline-or-extract advice below.
 - **Depth applies to behavior, not to data.** Ousterhout's warning about
   many small classes comes from Java, where a class is always a unit of
   behavior in its own file. In Java, small classes mean "a maze of twisty
   little wrappers" that the reader has to visit one at a time. A Rust struct
   with public fields has no behavior to hide: its fields are its interface,
-  it can sit next to the code that uses it, and it gives names to values
-  that would otherwise be positional. Argument structs, named-field outcome
-  enums, and small data types are cheap, and the depth test doesn't apply to
-  them. It does apply once a type carries behavior. A newtype that validates
-  or enforces an invariant is deep. A wrapper that forwards the inner type's
-  methods one by one, or `Deref`s to it, is the Java wrapper again.
+  it can sit next to the code that uses it, and it lets code refer to values
+  by name instead of position. Argument structs, outcome enums with named
+  fields, and small data types are cheap, so the depth test doesn't apply to
+  them. It does apply once a type has behavior of its own. A newtype that
+  validates or enforces an invariant is deep. A wrapper that forwards the
+  inner type's methods one by one, or `Deref`s to it, has the same problem as
+  a shallow Java wrapper.
 - **Information hiding.** Each piece of knowledge lives in one place. When
   two functions can only be understood together, or a helper's return type
   exists to tell the caller what to do next, knowledge has leaked across the
@@ -108,10 +107,10 @@ From Ousterhout, keep these ideas in mind:
   callers that don't exist.
 - **Define errors out of existence.** Prefer types and APIs in which the
   error case can't arise over code that detects it.
-- **Comments describe what the code can't.** Interface comments say what a
-  thing means and promises; implementation comments say why. Neither restates
-  the code. If something is hard to name or hard to describe, that is a
-  design problem to look at, not a wording problem.
+- **Comments describe what the code can't.** Interface comments describe what
+  an item represents and guarantees; implementation comments explain why.
+  Neither restates the code. If something is hard to name or hard to describe,
+  look at the design instead of treating it as just a wording problem.
 
 *Clean Code* is where many agent habits come from. Its rules are often
 applied as metrics, and each produces a shape she has flagged:
@@ -131,15 +130,13 @@ applied as metrics, and each produces a shape she has flagged:
 
 Some *Clean Code* advice happens to agree with her: split a function that
 takes a flag argument, order a file from the top down, and don't give a
-"constructor" side effects. The problem is not that every rule is wrong. It
-is following rules instead of asking whether the reader is better off. This
-skill can be misused the same way.
+"constructor" side effects. The problem comes from following rules without
+asking whether they leave the reader better off, which is a risk with this
+skill, too.
 
 ---
 
 ## Code shape
-
-This is the part that matters most.
 
 ### Write for a reader going top to bottom
 
@@ -160,10 +157,10 @@ depends on the code:
 - **Extract** a function or method when it lets a top-level function read as
   an overview of its steps ("it feels nice to have the top level function just
   call all the different loader functions … so that we can see a high-level
-  overview by reading it"), when it names a predicate used in a `match` guard,
-  when it is the body of a long loop with its own early exits, when it has
-  several callers, or when tests need to exercise it directly (a `*_query`
-  builder shared by a datastore method and its EXPLAIN test).
+  overview by reading it"), when a predicate in a `match` guard is clearer as a
+  named function, when it is the body of a long loop with its own early exits,
+  when it has several callers, or when tests need to exercise it directly (a
+  `*_query` builder shared by a datastore method and its EXPLAIN test).
 - A group of operations on one type usually belongs in `impl` blocks on that
   type, so the loop that drives them reads as a sequence of method calls.
 - Scoping `?` is a weak reason on its own to extract a single-use function.
@@ -179,9 +176,9 @@ depends on the code:
 Both extremes are wrong. A loop body that is twenty tiny functions is "a maze
 of tiny little free functions"; a 200-line function that repeats itself to
 avoid having any helpers is just as hard to read. `examples.md` has Eliza's
-own rewrite of a module that did the first, and its result is the target:
-the classification `match` inlined at the top of the loop, with a comment on
-each arm, and the per-node work in a few well-named methods.
+own rewrite of a module that did the first. Her version inlines the
+classification `match` at the top of the loop, with a comment on each arm, and
+puts the per-node work in a few well-named methods.
 
 ### Don't make the reader decode an expression
 
@@ -191,8 +188,8 @@ each arm, and the per-node work in a few well-named methods.
 - Method chains that read left to right, one step per link, are fine,
   including ones with a `?` in the middle. Put a comment on the link that
   needs one, right above it inside the chain.
-- The opposite failure also counts. Hand-expanding something a well-known
-  combinator or pattern already says is abnormal: write
+- Don't go to the opposite extreme by hand-expanding something better handled by
+  a well-known combinator or pattern: write
   `let x = x.ok_or(Error::Missing)?;` rather than a five-line `let ... else`,
   `.context("...")` rather than `.map_err(|e| e.context("..."))`,
   `Ok((.., current_instance))` rather than binding three `_`-prefixed values
@@ -212,8 +209,8 @@ each arm, and the per-node work in a few well-named methods.
   harder to get wrong or misinterpret."
 - A branch that produces two related values at once, a private function
   whose tuple result is destructured immediately, and a future that returns
-  `(key, result)` to be joined later are fine. But, ask whether clarity would
-  be improved by a struct.
+  `(key, result)` to be joined later are fine. Still, ask whether a struct
+  would be clearer.
 - Don't encode meaning in array positions or slice bounds (`props[..4]` to
   mean "the required props" with the 6th element optional). Just name the
   subsets.
@@ -246,13 +243,12 @@ Don't use a local closure as a stand-in for a constructor or method of a type
 callbacks, when they capture several locals and are called more than once,
 and as builders for test fixtures.
 
-### Methods and  Associated Functions
+### Methods and associated functions
 
 - When a function mutates one argument and the remainder are immutable, prefer a
   method with an `&mut self` receiver.
-- Associated functions that return the type  make the return type evident to the
+- Associated functions that return the type make the return type evident to the
   reader.
-  
 
 ### Shapes Eliza reaches for
 
@@ -296,10 +292,10 @@ When code is exhaustive or roundabout on purpose so the compiler will catch
 future changes, say so in a comment, "so that nobody comes along later and
 thinks 'hey, this looks unnecessarily convoluted, I should refactor it...'".
 
-Where a wildcard is more honest, use it. If every possible future variant
-would land in the same arm, listing the current ones only creates churn and
-hides what the arm is really about. Keep the `match` exhaustive when a new
-variant would need a decision.
+Use a wildcard when the arm applies to every other variant. If every possible
+future variant would land in the same arm, listing the current ones only
+creates churn and hides what the arm is really about. Keep the `match`
+exhaustive when a new variant would need a decision.
 
 ### Reuse, and avoid ceremony
 
@@ -325,12 +321,12 @@ variant would need a decision.
   _need_ to reproduce the same API shape as `tokio::sync::watch`"). Give
   callers the interface they need.
 - Make interfaces somewhat general when it costs nothing, as described in
-  Lineage. She asked for `read_sled_cubby` and the sled power-off method to
-  take an `SpType` instead of hard-coding sleds, and for the SP error
-  classification to be a type every MGS caller can use, rather than a
-  sled-specific helper. Don't add
-  generality that needs new machinery. Near-duplicate sibling functions are
-  acceptable when merging them would need a mode parameter.
+  Lineage. She asked for `read_sled_cubby` and the method that powers off a
+  sled to take an `SpType` instead of hard-coding sleds. She also asked for
+  classification of SP errors to be a type every MGS caller can use, rather
+  than a helper specific to sleds. Don't add generality that needs new
+  machinery. Near-duplicate sibling functions are acceptable when merging them
+  would need a mode parameter.
 - Remove machinery that does nothing: a collection built and then
   immediately drained into another, or a second pass over data where one
   would do.
@@ -374,7 +370,7 @@ variant would need a decision.
 - A safe `fn` that dereferences a raw pointer it can't validate is unsound;
   make it `unsafe fn` with a `# Safety` section. If unsafe code relies on an
   invariant that holds only by construction, put the invariant in a type
-  (`NonNull`), and give every `unsafe` block a `// SAFETY:` comment.
+  (`NonNull`). Give every `unsafe` block a `// SAFETY:` comment.
 
 ### Organization and diffs
 
@@ -390,8 +386,8 @@ variant would need a decision.
   move?"). In a refactor, move code verbatim and list the cleanups you left
   for later. Do refactors in separate PRs from behavior changes.
 - A readability rewrite preserves observable behavior, including what gets
-  logged. If the cleaner shape would change behavior, propose it and ask; a
-  disclosure after the fact is not the same as permission.
+  logged. If the cleaner shape would change behavior, propose it and ask first,
+  rather than making the change and noting it afterward.
 
 ---
 
@@ -405,11 +401,11 @@ variant would need a decision.
   "impossible" cases: the IDs involved, both colliding items.
 - Print the cause chain once: don't interpolate `{0}` into a message when
   callers print cause chains. Whether a wrapping variant needs a message of its
-  own depends on whether the same source error can be returned from more than 
+  own depends on whether the same source error can be returned from more than
   one place. If it can (two variants both wrapping `hyper::Error`, one for
   sending the request and one for reading the body), give each a short
   message saying which operation failed, so a log line indicates where the
-  failure happekedt. If the error can only come from one place, 
+  failure happened. If the error can only come from one place,
   `#[error(transparent)]` is enough.
 - Use an error type whose variants mean something to the caller, rather than
   giving domain meanings to generic API error variants. If nothing ever
@@ -422,8 +418,8 @@ variant would need a decision.
 
 - Match the level to what happened: `error!` for bugs, corruption, or
   things an operator must act on; `warn!` for degraded paths the code
-  expects; `info!` or `debug!` for expected events. An `error!` line names
-  the error condition, not the bookkeeping step that recorded it.
+  expects; `info!` or `debug!` for expected events. An `error!` line should
+  describe the error condition, not the bookkeeping step that recorded it.
 - Include the IDs a reader needs to correlate the line, and, for repeated
   "still waiting" messages, how long it has been.
 - Never print a status that misstates what the system did. Status lines read
@@ -442,7 +438,7 @@ variant would need a decision.
   the user-facing term ("cubby" or "sled slot").
 - What belongs in a message depends on its intended reader. Text a customer will
   see should leave out internal components. Output from a debugging tool that
-  support engineers use (omdb) can and should name implementation details.
+  support engineers use (omdb) can and should include implementation details.
 - Carry renames through every string.
 - In omicron: `InlineErrorChain` for errors, slog's `%` and `?` sigils
   rather than `.to_string()`, and lowercase messages.
@@ -451,15 +447,15 @@ variant would need a decision.
 
 ## Prose: comments, docs, and messages
 
-This is the second most important part. Her rewrites move toward plain,
-literal, complete English that tells the reader what they need.
+Her rewrites use plain, literal, complete English that gives the reader what
+they need.
 
 ### Say what the thing is and means
 
-- A doc comment says what a thing represents or does, for the reader who
+- A doc comment describes what a thing represents or does, for the reader who
   uses it: "lead with what this type _represents_ and how it is used, before
-  going into detail about how it's implemented". Not when it gets set, what
-  reads it, or why it is a struct.
+  going into detail about how it's implemented". Leave out when it gets set,
+  what reads it, or why it is a struct.
 - Put implementation details where they apply, not in API docs.
 - Don't restate the surrounding context, the module's purpose, or the task
   you were given ("'claude decided to restate his prompt again' … always
@@ -535,11 +531,11 @@ by hand.
 
 ## Naming
 
-- A name says exactly what the code does or holds, not something nearby:
+- Pick a name that matches what the code does or holds, not something nearby:
   `should_stop_for_update`, not `stopped_for_update`, when it means "should";
   `activity` rather than `outcome` for one iteration of an operation that hasn't
   ended yet.
-- Use the established term ("diagnosis engine", not "diagnoser"), and don't
+- Use the established term ("diagnosis engine", not "diagnoser"). Don't
   shorten a term into a different one (turning "support bundles" into "bundles"
   when there are also "zone bundles").
 - Spell out ambiguous abbreviations, in a comment if not in a name.
@@ -552,20 +548,20 @@ by hand.
   how (`read_reg` and `read_reg_bytes`).
 - Check what a name implies about who controls a state and whether it can
   be undone. `inactive` sounds like something anyone could flip back, where
-  `quiesced` says it's permanent. `paused` sounds like something an operator
-  chose on purpose. `skipped` sounds harmless, while `blocked` or `stuck` 
+  `quiesced` implies it's permanent. `paused` sounds like something an operator
+  chose on purpose. `skipped` sounds harmless, while `blocked` or `stuck`
   indicate there's a problem outside the code's control.
-- Don't let a name promise more than the code delivers. `default()` sounds
-  safe to use without thinking; if the value isn't safe, call it something
-  like `empty_for_tests()`. `new()` sounds cheap, so an async, fallible
-  constructor that does real work reads better as `prepare()` or similar,
-  and a handle that isn't connected to anything is a `stub()`. A dangerous
+- Don't pick a name that implies more than the code actually does. `default()`
+  sounds safe to use without thinking; if the value isn't safe, call it
+  something like `empty_for_tests()`. `new()` sounds cheap, so an async,
+  fallible constructor that does real work reads better as `prepare()` or
+  similar. A handle that isn't connected to anything is a `stub()`. A dangerous
   tool's name should sound dangerous.
 - Avoid under-defined words like "healthy", "stale", and "primary" unless
-  the code says exactly what they mean.
+  the code defines exactly what they mean.
 - Name a map by what each entry or each value is, not by what its key is.
 - If a name is hard to pick or reads oddly (`AtRecordedCubby`), give it a
-  doc comment that says what it means, and consider whether the type is
+  doc comment explaining what it means, and consider whether the type is
   doing one clear thing.
 - Don't rename things unless the new name is concretely better.
 
@@ -574,8 +570,8 @@ by hand.
 - Assert on effects, not just return values: "you could easily make this
   test pass with an `audit_log_cleanup` method that doesn't actually delete
   anything".
-- Don't test the language (such as a test that would only fail if `match` or 
- `if` didn't do that), a framework ("does diesel work?") or a non-requirement.
+- Don't test the language (such as a test that would only fail if `match` or
+  `if` were broken), a framework ("does diesel work?"), or a non-requirement.
 - She prefers separate `#[test]` functions that call a shared helper over a
   loop over a table of cases, so failures are reported per case and cases can
   run in parallel. The exception is a test that iterates over something defined
@@ -595,9 +591,9 @@ by hand.
 ## Calibration
 
 She hedges nearly everything ("take it or leave it", "nit", "feel free to
-ignore me"), and authors adopt nearly all of it anyway, so hedged comments
-are still real preferences. She also concedes readily to a concrete reason:
-the expected scale, a test that needs the type, a type in another crate, a
+ignore me"). Authors adopt nearly all of it anyway, so hedged comments are
+still real preferences. She also concedes readily to a concrete reason: the
+expected scale, a test that needs the type, a type in another crate, a
 const-eval limitation. A departure with a reason written at the site settles
 the question; a departure with no reason gets flagged.
 
@@ -622,11 +618,13 @@ understands on the first pass.
   complicated as its body? Conversely, is any function so long that a reader
   loses track of which step they're in?
 - Do any two functions only make sense when read together?
-- Is any indirection there only for tests, and does its doc say so?
+- Is there any indirection that exists only for tests without a doc comment
+  noting that?
 - Was any name hard to pick, or any function hard to describe in one
   sentence?
 - Did I write the same block more than twice to avoid a helper?
-- Is there a tuple, `bool`, or slice bound carrying meaning a name should?
+- Is there a tuple, `bool`, or slice bound encoding meaning that should have a
+  name?
 - Did I invent a helper, trait impl, type, or parameter that the codebase
   already has, or that nothing needs yet?
 - Does any comment restate the code, the context, or my instructions? Does
