@@ -292,10 +292,12 @@ When code is exhaustive or roundabout on purpose so the compiler will catch
 future changes, say so in a comment, "so that nobody comes along later and
 thinks 'hey, this looks unnecessarily convoluted, I should refactor it...'".
 
-Use a wildcard when the arm applies to every other variant. If every possible
-future variant would land in the same arm, listing the current ones only
-creates churn and hides what the arm is really about. Keep the `match`
-exhaustive when a new variant would need a decision.
+Using a wildcard match is acceptable when you're certain that it will always
+applie to every other variant. If every possible future variant anyone might
+ever add would land in the same arm, listing the current ones only creates churn
+and hides what the arm is really about. Keep the `match` exhaustive when a new
+variant would require making a decision. If you're uncertain, err on the side of
+exhaustive matching.
 
 ### Reuse, and avoid ceremony
 
@@ -511,13 +513,15 @@ in conversation. She asks for comments to be cut when they restate the code
 or the context, point elsewhere without adding anything, or say the same
 thing twice.
 
-Private helpers with obvious behavior need a line or nothing. Document every
-`None` and `Err` condition on public items, not every no-op branch of a
-private method. In a long function, short step labels (`// poll the task`)
-are fine.
+Private helpers with obvious behavior need less documentation, a line or two is
+fine. Document every `None` and `Err` condition on public items, not every no-op
+branch of a private method. In a long function, short step labels 
+(`// poll the task`) are fine.
 
 She uses humor in comments, always next to a complete literal explanation,
-never in place of one. Don't add jokes, and don't remove hers.
+never in place of one. If a human being left a joke in a comment (or in a name),
+do your best to preserve the joke, unless your changes make it irrelevant. A
+conversational tone is welcome in comments that describe implementation details.
 
 ### Proofread
 
@@ -582,7 +586,10 @@ by hand.
 - Give new fields realistic fixture values, and keep correlated fixture
   fields consistent. When a test doesn't check a value, make it obviously
   fake, so a reader doesn't assume the test depends on it.
-- Look in the shared test-utils crate before writing a helper.
+- Look in shared test-utils modules and crates before writing a helper. If you
+  must write write a new helper, consider whether tests in other modules might
+  also need to use it in the future, and if so, consider putting it in a shared
+  module.
 - Take "now" from the inputs, not the wall clock, in logic you want to test
   deterministically.
 
